@@ -37,9 +37,9 @@ class CloudBridgeClient {
     const config = this.getConfig() || {};
     const cloud = config.cloud || {};
 
-    const serverUrl = cloud.baseUrl || process.env.CLOUD_BASE_URL || 'https://serviplus.upaysolutions.app';
-    this.storeId = cloud.storeId || process.env.CLOUD_STORE_ID || 'store_principal';
-    const secretKey = cloud.secretKey || process.env.CLOUD_SECRET_KEY || 'serviplus_hybrid_secret_v1';
+    const serverUrl = process.env.CLOUD_BASE_URL || cloud.baseUrl || 'https://serviplus.upaysolutions.app';
+    this.storeId = process.env.CLOUD_STORE_ID || cloud.storeId || 'store_principal';
+    const secretKey = process.env.CLOUD_SECRET_KEY || cloud.secretKey || 'serviplus_hybrid_secret_v1';
 
     console.log(`[Cloud Bridge] 🚀 Conectando a Linode Cloud (${serverUrl}) para tienda: "${this.storeId}"...`);
 
