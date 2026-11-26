@@ -981,6 +981,44 @@ const aldeloService = {
       console.error('[KioskPayments] Error querying Access:', e.message);
       return [];
     }
+  },
+
+  /**
+   * Retorna el mayor OrderID registrado en OrderHeaders para rastreo de nuevas órdenes
+   */
+  async getMaxOrderId() {
+    try {
+      const sql = 'SELECT MAX(OrderID) AS maxId FROM OrderHeaders';
+      const res = await connection.query(sql);
+      return (res && res[0] && res[0].maxId) ? Number(res[0].maxId) : 0;
+    } catch (e) {
+      console.warn('[aldeloService.getMaxOrderId] Error consultando max OrderID:', e.message);
+      return 0;
+    }
+  },
+
+  /**
+   * Retorna un checksum liviano del catálogo (conteo de productos y suma de precios)
+   * para detectar cambios reales en el menú sin falsos positivos al vender.
+   */
+  async getMenuChecksum() {
+    try {
+      const sql = `
+        SELECT COUNT(*) AS totalItems, SUM(DefaultUnitPrice) AS totalPriceSum
+        FROM MenuItems
+        WHERE (MenuItemInActive IS NULL OR MenuItemInActive = 0 OR MenuItemInActive = False)
+      `;
+      const res = await productsConnection.query(sql);
+      if (res && res[0]) {
+        const count = res[0].totalItems || 0;
+        const sum = res[0].totalPriceSum ? Number(Number(res[0].totalPriceSum).toFixed(2)) : 0;
+        return `${count}_${sum}`;
+      }
+      return '0_0';
+    } catch (e) {
+      console.warn('[aldeloService.getMenuChecksum] Error consultando checksum:', e.message);
+      return null;
+    }
   }
 };
 

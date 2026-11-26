@@ -12,6 +12,8 @@ const SmsService = require('./smsService');
 const WhatsAppService = require('./whatsappService');
 const paymentStore = require('./paymentStore');
 const CloudBridgeClient = require('./cloudBridgeClient');
+const initCloudBridgeServer = require('./cloudBridgeServer');
+const { writeJsonAtomic, readJsonSafe } = require('./lib/atomicFile');
 const cashShiftService = require('./cashShiftService');
 const printerService = require('./printerService');
 const auditService = require('./auditService');
@@ -38,11 +40,8 @@ const smsService = new SmsService(getConfig);
 const whatsappService = new WhatsAppService(getConfig);
 
 const initialConfig = getConfig();
-let cloudBridgeClient = null;
-if (initialConfig.cloud && initialConfig.cloud.enabled) {
-  cloudBridgeClient = new CloudBridgeClient(getConfig);
-  cloudBridgeClient.start();
-}
+const cloudRole = String(process.env.CLOUD_ROLE || (initialConfig.cloud && initialConfig.cloud.role) || '').toLowerCase();
+const isCloudGateway = cloudRole === 'gateway' || cloudRole === 'server' || process.env.IS_CLOUD_SERVER === 'true';
 
 const app = express();
 const server = http.createServer(app);
@@ -60,6 +59,24 @@ const io = new Server(server, {
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
   }
 });
+
+let cloudBridgeGateway = null;
+let cloudBridgeClient = null;
+
+if (isCloudGateway) {
+  console.log('[Cloud Bridge] ☁️ Inicializando en MODO CLOUD GATEWAY (Linode)...');
+  cloudBridgeGateway = initCloudBridgeServer(io, {
+    secretKey: process.env.CLOUD_SECRET_KEY || (initialConfig.cloud && initialConfig.cloud.secretKey) || 'serviplus_hybrid_secret_v1',
+    onMenuUpdated: (menu) => {
+      const menuCachePath = path.join(__dirname, '../data/cloud_menu_cache.json');
+      writeJsonAtomic(menuCachePath, menu);
+    }
+  });
+} else if (initialConfig.cloud && initialConfig.cloud.enabled) {
+  console.log('[Cloud Bridge] 🖥️ Inicializando en MODO LOCAL AGENT (Windows Aldelo)...');
+  cloudBridgeClient = new CloudBridgeClient(getConfig);
+  cloudBridgeClient.start();
+}
 
 // Estabilidad global del proceso en tienda
 process.on('uncaughtException', (err) => {
@@ -118,12 +135,43 @@ io.on('connection', (socket) => {
 
 app.get('/api/menu', async (req, res) => {
   try {
+    // Si corre en Linode (Gateway), servir el catálogo sincronizado desde el agente Windows
+    if (cloudBridgeGateway) {
+      const gw = cloudBridgeGateway.getMenu();
+      if (gw.menu && Array.isArray(gw.menu) && gw.menu.length > 0) {
+        return res.json({ success: true, data: gw.menu, source: 'cloud_bridge' });
+      }
+      const menuCachePath = path.join(__dirname, '../data/cloud_menu_cache.json');
+      const cached = readJsonSafe(menuCachePath, null);
+      if (cached && Array.isArray(cached) && cached.length > 0) {
+        return res.json({ success: true, data: cached, source: 'cloud_disk_cache' });
+      }
+    }
+
     const categories = await aldeloService.getMenu();
     res.json({ success: true, data: categories });
   } catch (err) {
     console.error('Error in /api/menu:', err);
     res.status(500).json({ success: false, error: err.message });
   }
+});
+
+// Endpoint de diagnóstico del estado del Bridge Híbrido (Linode <-> Windows)
+app.get('/api/bridge/status', (req, res) => {
+  if (cloudBridgeGateway) {
+    return res.json({ success: true, role: 'gateway', ...cloudBridgeGateway.getStatus() });
+  }
+  if (cloudBridgeClient) {
+    return res.json({
+      success: true,
+      role: 'agent',
+      connected: cloudBridgeClient.isConnected,
+      storeId: cloudBridgeClient.storeId,
+      lastSyncedOrderId: cloudBridgeClient.lastSyncedOrderId,
+      lastMenuChecksum: cloudBridgeClient.lastMenuChecksum
+    });
+  }
+  res.json({ success: true, role: 'standalone', message: 'Bridge no habilitado' });
 });
 
 app.get('/api/products/admin', requireRole('cashier', 'admin'), async (req, res) => {
@@ -287,6 +335,15 @@ app.post('/api/orders', validateOrderPayload, async (req, res) => {
 
     io.emit('order:new', fullOrder);
     console.log(`[Order Created] Order #${newOrder.orderId} emitted via Socket.io`);
+
+    // Si corre como Gateway en Linode, despachar orden hacia el restaurante
+    if (cloudBridgeGateway) {
+      try {
+        cloudBridgeGateway.dispatchPaidOrder(fullOrder);
+      } catch (gwErr) {
+        console.error('[Cloud Bridge] Error despachando orden al agente Windows:', gwErr.message);
+      }
+    }
 
     // Impresión automática en impresora térmica
     try {

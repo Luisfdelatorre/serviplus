@@ -43,6 +43,30 @@ module.exports = {
       env_development: {
         NODE_ENV: 'development'
       }
+    },
+    {
+      name: 'sp-cloud',
+      script: 'server/index.js',
+      cwd: __dirname,
+      autorestart: true,
+      max_restarts: 10,
+      env: {
+        NODE_ENV: 'production',
+        PORT: 3000,
+        CLOUD_ROLE: 'gateway',
+        DB_DRIVER: 'sqlite'
+      }
+    },
+    {
+      name: 'sp-bridge-agent',
+      script: 'server/cloudBridgeClient.js',
+      cwd: __dirname,
+      autorestart: true,
+      max_restarts: 20,
+      env: {
+        NODE_ENV: 'production',
+        CLOUD_ROLE: 'agent'
+      }
     }
   ]
 };
