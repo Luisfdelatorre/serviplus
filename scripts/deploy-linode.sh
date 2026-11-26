@@ -48,8 +48,12 @@ npm install
 npm run build
 cd ..
 
-# 5. Crear directorio de base de datos / datos si no existe
+# 5. Crear directorio de base de datos / datos e importar base inicial
 mkdir -p data
+if [ ! -f "data/serviplus.db" ]; then
+  echo "🗄️ Inicializando base de datos SQLite..."
+  npm run db:import || true
+fi
 
 # 6. Lanzar o recargar con PM2
 echo "🚀 Arrancando proceso sp-cloud con PM2..."
