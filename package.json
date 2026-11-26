@@ -6,6 +6,7 @@
     "start": "node server/index.js",
     "start:cloud": "node server/index.js",
     "test": "node --test tests/pos.test.js tests/db.sqlite.test.js tests/cashshift.test.js tests/paymentMethods.test.js tests/bridge.test.js",
+    "demo:bridge": "node scripts/demo-bridge.js",
     "kiosk": "node server/index.js",
     "agent:cloud": "node server/cloudBridgeClient.js",
     "bridge:agent": "node server/cloudBridgeClient.js",
